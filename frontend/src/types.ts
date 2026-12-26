@@ -69,32 +69,38 @@ export interface GameDuplicateItem {
 export interface GameHunterScanResult {
   totalDuplicateMb: number;
   items: GameDuplicateItem[];
+  disabledReason?: string;
 }
 
 export interface AudioLatencyStatus {
+  error?: string;
   isOptimized: boolean;
-  bufferLatencyMs: number;
+  bufferLatencyMs: number | null;
   mmcssPriority: string;
-  exclusiveMode: boolean;
-  systemResponsive: number;
+  exclusiveMode: boolean | null;
+  systemResponsive: number | null;
 }
 
 export interface FpsTweakStatus {
-  ultimatePowerPlanActive: boolean;
-  gameDvrDisabled: boolean;
-  cpuCoreParkingDisabled: boolean;
-  highPriorityQueueActive: boolean;
-  gpuSchedulingUnlocked: boolean;
+  error?: string;
+  ultimatePowerPlanActive: boolean | null;
+  gameDvrDisabled: boolean | null;
+  cpuCoreParkingDisabled: boolean | null;
+  highPriorityQueueActive: boolean | null;
+  gpuSchedulingUnlocked: boolean | null;
 }
 
 export interface SilentModeStatus {
+  error?: string;
   isSilentModeActive: boolean;
-  estimatedFanDb: string;
-  cpuTempReductionC: number;
+  estimatedFanDb: string | null;
+  cpuTempReductionC: number | null;
   profileName: string;
 }
 
 export interface GameBoostResult {
+  restorePending: boolean;
+  error?: string;
   active: boolean;
   freedRamMb: number;
   timerActive: boolean;
@@ -102,6 +108,7 @@ export interface GameBoostResult {
 }
 
 export interface AutoBoostStatus {
+  error?: string;
   autoBoostEnabled: boolean;
   activeGameName: string;
   activeGamePid: number;
@@ -127,7 +134,7 @@ export interface BenchmarkSummary {
   maxRamPercent: number;
   maxGpuTemp: number;
   avgGpuLoad: number;
-  stabilityScore: number;
+  stabilityScore: number | null;
   verdict: string;
   samplesCount: number;
 }
@@ -194,6 +201,7 @@ declare global {
           IsTimerActive?: () => Promise<boolean>;
           OptimizeInputLatency?: () => Promise<boolean>;
           ToggleGameBoost?: (enable: boolean) => Promise<GameBoostResult>;
+          GetGameBoostStatus?: () => Promise<GameBoostResult>;
           IsGameBoostActive?: () => Promise<boolean>;
           PurgeStandbyRAM?: () => Promise<number>;
           GetAutoBoostStatus?: () => Promise<AutoBoostStatus>;

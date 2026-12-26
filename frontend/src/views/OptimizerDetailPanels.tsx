@@ -26,7 +26,7 @@ interface OptimizerDetailPanelsProps {
 
 export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
   rowStatus, timerActive, handleToggleTimer, optimizingInput, handleOptimizeAllLatency, optimizingAudio, audioStatus,
-  handleOptimizeAudio, applyingFps, fpsStatus, handleApplyFpsMaxer, purgingRam,
+  handleOptimizeAudio, fpsStatus, handleApplyFpsMaxer, purgingRam,
   handlePurgeRAM, cleaning, handleCleanTempFiles, flushing, handleFlushDNSCache,
   activePlan, handlePowerPlan,
 }) => (      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -85,10 +85,10 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-[13px] font-medium text-textPrimary block tracking-tight">
-                      Input Queue Pacing
+                      Timer request
                     </span>
                     <span className="text-[11px] text-textTertiary font-mono block">
-                      Windows mouse settings and timer resolution
+                      Requests a timer period; input latency is unmeasured
                     </span>
                   </div>
                 </div>
@@ -96,7 +96,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                 <div className="flex items-center space-x-2 shrink-0 ml-2">
                   {rowStatus.input ? (
                     <span className="text-[11px] font-mono text-textPrimary px-2 py-0.5 rounded bg-surfaceSubtle">
-                      Done ✓
+                      See result
                     </span>
                   ) : (
                     <button
@@ -104,7 +104,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                       disabled={optimizingInput}
                       className="px-3 py-1 rounded-lg text-xs font-medium bg-surfaceSubtle hover:bg-surfaceHover text-textPrimary transition-all active:scale-[0.96]"
                     >
-                      {optimizingInput ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Calibrate'}
+                      {optimizingInput ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Apply preference'}
                     </button>
                   )}
                 </div>
@@ -120,7 +120,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                       Pro Audio (MMCSS)
                     </span>
                     <span className="text-[11px] text-textTertiary font-mono block">
-                      {audioStatus ? `MMCSS ${audioStatus.mmcssPriority || 'status unavailable'}${audioStatus.exclusiveMode ? ' • Exclusive mode' : ''}` : 'Status unavailable'}
+                      {audioStatus ? `MMCSS ${audioStatus.mmcssPriority || 'status unavailable'} • Buffer latency unmeasured` : 'Status unavailable'}
                     </span>
                   </div>
                 </div>
@@ -128,7 +128,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                 <div className="flex items-center space-x-2 shrink-0 ml-2">
                   {rowStatus.audio ? (
                     <span className="text-[11px] font-mono text-textPrimary px-2 py-0.5 rounded bg-surfaceSubtle">
-                      Done ✓
+                      See result
                     </span>
                   ) : (
                     <button
@@ -136,7 +136,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                       disabled={optimizingAudio}
                       className="px-3 py-1 rounded-lg text-xs font-medium bg-surfaceSubtle hover:bg-surfaceHover text-textPrimary transition-all active:scale-[0.96]"
                     >
-                      {optimizingAudio ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Calibrate'}
+                      {optimizingAudio ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Apply preference'}
                     </button>
                   )}
                 </div>
@@ -149,10 +149,10 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-[13px] font-medium text-textPrimary block tracking-tight">
-                      Core Unparker & GPU Pacing
+                      Windows power settings
                     </span>
                     <span className="text-[11px] text-textTertiary font-mono block">
-                      {fpsStatus ? `Core parking ${fpsStatus.cpuCoreParkingDisabled ? 'disabled' : 'enabled'} • GPU scheduling ${fpsStatus.gpuSchedulingUnlocked ? 'configured' : 'unchanged'}` : 'Status unavailable'}
+                      {fpsStatus ? `Core parking: ${fpsStatus.cpuCoreParkingDisabled === null ? 'unknown' : fpsStatus.cpuCoreParkingDisabled ? 'disabled on AC and battery' : 'not disabled on both power sources'} • GPU scheduling: unmeasured` : 'Status unavailable'}
                     </span>
                   </div>
                 </div>
@@ -160,15 +160,15 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                 <div className="flex items-center space-x-2 shrink-0 ml-2">
                   {rowStatus.fps ? (
                     <span className="text-[11px] font-mono text-textPrimary px-2 py-0.5 rounded bg-surfaceSubtle">
-                      Done ✓
+                      See result
                     </span>
                   ) : (
                     <button
                       onClick={handleApplyFpsMaxer}
-                      disabled={applyingFps}
+                      disabled={true}
                       className="px-3 py-1 rounded-lg text-xs font-medium bg-surfaceSubtle hover:bg-surfaceHover text-textPrimary transition-all active:scale-[0.96]"
                     >
-                      {applyingFps ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Calibrate'}
+                      Unavailable
                     </button>
                   )}
                 </div>
@@ -196,10 +196,10 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                   </div>
                   <div className="min-w-0">
                     <span className="text-[13px] font-medium text-textPrimary block tracking-tight">
-                      Standby Memory Cache
+                      Memory trimming unavailable
                     </span>
                     <span className="text-[11px] text-textTertiary font-mono block">
-                      Reclaim inactive standby RAM
+                      Automatic working-set trimming is disabled
                     </span>
                   </div>
                 </div>
@@ -207,15 +207,15 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                 <div className="flex items-center space-x-2 shrink-0 ml-2">
                   {rowStatus.ram ? (
                     <span className="text-[11px] font-mono text-textPrimary px-2 py-0.5 rounded bg-surfaceSubtle">
-                      Purged ✓
+                      See result
                     </span>
                   ) : (
                     <button
                       onClick={handlePurgeRAM}
-                      disabled={purgingRam}
+                      disabled={true}
                       className="px-3 py-1 rounded-lg text-xs font-medium bg-surfaceSubtle hover:bg-surfaceHover text-textPrimary transition-all active:scale-[0.96]"
                     >
-                      {purgingRam ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Purge'}
+                      {purgingRam ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Unavailable'}
                     </button>
                   )}
                 </div>
@@ -239,7 +239,7 @@ export const OptimizerDetailPanels: React.FC<OptimizerDetailPanelsProps> = ({
                 <div className="flex items-center space-x-2 shrink-0 ml-2">
                   {rowStatus.clean ? (
                     <span className="text-[11px] font-mono text-textPrimary px-2 py-0.5 rounded bg-surfaceSubtle">
-                      Cleaned ✓
+                      See result
                     </span>
                   ) : (
                     <button

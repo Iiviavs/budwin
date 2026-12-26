@@ -121,6 +121,7 @@ export const StorageView: React.FC<{ drives: DriveItem[] }> = ({ drives }) => {
   }, [loadStorageScan]);
 
   const handleCleanCategory = async (id: string, name: string) => {
+    if (!window.confirm('Permanently delete unused files older than 7 days from your user Temp and CrashDumps folders? Locked, linked and protected files will be skipped.')) return;
     setCleaningId(id);
     try {
       const cleanCategory = window.go?.main?.App?.CleanStorageCategory;
@@ -165,6 +166,7 @@ export const StorageView: React.FC<{ drives: DriveItem[] }> = ({ drives }) => {
   };
 
   const handleCleanEverything = async () => {
+    if (!window.confirm('Permanently delete unused files older than 7 days from your user Temp and CrashDumps folders? Game data, active caches, Windows Update and the Recycle Bin are excluded.')) return;
     const cleanSystemStorage = window.go?.main?.App?.CleanStorageCategory;
     const purgeGameFiles = window.go?.main?.App?.PurgeGameDuplicates;
     const cleanSystem = scanResult.totalCleanableMb > 0.1;

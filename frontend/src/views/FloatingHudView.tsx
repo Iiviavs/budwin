@@ -38,7 +38,7 @@ export const FloatingHudView: React.FC<FloatingHudViewProps> = ({
         />
 
         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-surfaceSubtle text-textSecondary border border-border">
-          {timerActive ? '1.0ms' : '15ms'}
+          {timerActive ? '1 ms req.' : 'Default'}
         </span>
       </div>
 

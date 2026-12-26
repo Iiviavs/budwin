@@ -28,6 +28,8 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
   const [purgingRam, setPurgingRam] = useState(false);
   const [activePlan, setActivePlan] = useState(currentPowerPlan || 'Balanced');
   const [timerActive, setTimerActive] = useState<boolean | null>(null);
+  const [restorePending, setRestorePending] = useState(false);
+  const [togglingBoost, setTogglingBoost] = useState(false);
   const [gameBoostActive, setGameBoostActive] = useState<boolean | null>(null);
   const [silentMode, setSilentMode] = useState<SilentModeStatus | null>(null);
   const [togglingSilent, setTogglingSilent] = useState(false);
@@ -68,10 +70,12 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
         .then((active) => setTimerActive(active))
         .catch((error) => console.error('Failed to load timer state', error));
     }
-    if (window.go?.main?.App?.IsGameBoostActive) {
-      window.go.main.App.IsGameBoostActive()
-        .then((active) => setGameBoostActive(active))
-        .catch((error) => console.error('Failed to load game boost state', error));
+    if (window.go?.main?.App?.GetGameBoostStatus) {
+      window.go.main.App.GetGameBoostStatus().then((status) => {
+        setGameBoostActive(status.active);
+        setRestorePending(status.restorePending);
+        if (status.error) setFeedback(status.error);
+      }).catch((error) => console.error('Failed to load Game Boost status', error));
     }
     if (window.go?.main?.App?.GetSilentModeStatus) {
       window.go.main.App.GetSilentModeStatus()
@@ -80,7 +84,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
     }
     if (window.go?.main?.App?.GetAutoBoostStatus) {
       window.go.main.App.GetAutoBoostStatus()
-        .then((ab) => setAutoBoost(ab))
+        .then((ab) => { setAutoBoost(ab); if (ab.error) setFeedback(ab.error); })
         .catch((error) => console.error('Failed to load auto boost status', error));
     }
     if (window.go?.main?.App?.GetFpsOptimizationStatus) {
@@ -97,6 +101,8 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
 
   useEffect(() => {
     loadAllStatuses();
+    const interval = setInterval(loadAllStatuses, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   const handleToggleAutoBoost = async () => {
@@ -106,23 +112,25 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
     if (success) {
       setAutoBoost((prev) => (prev ? { ...prev, autoBoostEnabled: nextState } : null));
       triggerRowStatus('autoboost', nextState ? 'Auto-Boost Watchdog enabled' : 'Auto-Boost Watchdog disabled');
-    }
+    } else { triggerRowStatus('autoboost', 'Auto-Boost could not restore its settings. Retry restoration before disabling.'); }
   };
 
   const handleToggleGameBoost = async () => {
-    const nextState = !gameBoostActive;
-    if (window.go?.main?.App?.ToggleGameBoost) {
-      const res = await window.go.main.App.ToggleGameBoost(nextState);
+    if (togglingBoost || !window.go?.main?.App?.ToggleGameBoost) return;
+    setTogglingBoost(true);
+    try {
+      const res = await window.go.main.App.ToggleGameBoost(!gameBoostActive && !restorePending);
       setGameBoostActive(res.active);
+      setRestorePending(res.restorePending);
       setActivePlan(res.powerPlan);
       setTimerActive(res.timerActive);
-      triggerRowStatus(
-        'boost',
-        res.active
-        ? `Turbo Mode Active • ${res.freedRamMb.toFixed(0)} MB freed`
-          : 'Turbo Mode Disabled • Balanced restored'
-      );
-    }
+      triggerRowStatus('boost', res.error || (res.active
+        ? 'Game Boost active. Power plan verified; 1 ms timer requested. Priority changes apply only to a detected game.'
+        : 'Original settings restored'));
+    } catch {
+      triggerRowStatus('boost', 'Game Boost could not be confirmed. Reload status before retrying.');
+      await loadAllStatuses();
+    } finally { setTogglingBoost(false); }
   };
 
   const handlePurgeRAM = async () => {
@@ -130,7 +138,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
     try {
       if (window.go?.main?.App?.PurgeStandbyRAM) {
         const freed = await window.go.main.App.PurgeStandbyRAM();
-        triggerRowStatus('ram', `Purged ${freed.toFixed(0)} MB standby cache`);
+        triggerRowStatus('ram', freed > 0 ? `${freed.toFixed(0)} MB reclaimed` : 'Memory trimming is disabled; no RAM was reclaimed.');
       }
     } finally {
       setPurgingRam(false);
@@ -154,8 +162,8 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
       const succeeded = await window.go?.main?.App?.OptimizeInputLatency?.();
       if (succeeded) {
         setTimerActive(true);
-        triggerRowStatus('input', 'Input latency settings applied');
-      }
+        triggerRowStatus('input', 'High-precision timer requested. Input latency has not been measured.');
+      } else { triggerRowStatus('input', 'Timer request failed; no latency improvement was measured.'); }
     } finally {
       setOptimizingInput(false);
     }
@@ -167,7 +175,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
       if (window.go?.main?.App?.OptimizeAudioLatency) {
         const res = await window.go.main.App.OptimizeAudioLatency();
         setAudioStatus(res);
-        triggerRowStatus('audio', res.isOptimized ? 'Audio scheduling settings applied' : 'Audio settings could not be confirmed');
+        triggerRowStatus('audio', res.error || (res.isOptimized ? 'Audio scheduling preference verified. Buffer latency is unmeasured.' : 'Audio settings could not be confirmed'));
       }
     } finally {
       setOptimizingAudio(false);
@@ -184,7 +192,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
         const timerEnabled = await window.go?.main?.App?.IsTimerActive?.();
         if (plan) setActivePlan(plan);
         if (timerEnabled !== undefined) setTimerActive(timerEnabled);
-        triggerRowStatus('fps', 'FPS optimization settings requested');
+        triggerRowStatus('fps', res.error || 'Windows settings read; FPS improvement is unmeasured');
       }
     } finally {
       setApplyingFps(false);
@@ -202,8 +210,8 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
       if (window.go?.main?.App?.ToggleScreenShareSilentMode) {
         const res = await window.go.main.App.ToggleScreenShareSilentMode(nextState);
         setSilentMode(res);
-        if (res.isSilentModeActive) {
-          triggerRowStatus('silent', 'Quiet CPU acoustic profile active');
+        if (res.error) { triggerRowStatus('silent', res.error); } else if (res.isSilentModeActive) {
+          triggerRowStatus('silent', 'Quiet CPU profile active');
           const [plan, timerEnabled] = await Promise.all([
             window.go?.main?.App?.GetActivePowerPlan?.(),
             window.go?.main?.App?.IsTimerActive?.(),
@@ -220,6 +228,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
   };
 
   const handleCleanTempFiles = async () => {
+    if (!window.confirm('Permanently delete unused user Temp files and crash dumps older than 7 days? Locked, linked and protected files will be skipped.')) return;
     setCleaning(true);
     try {
       const freedMb = await onCleanTemp();
@@ -243,7 +252,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
     if (await onSetPowerPlan(plan)) {
       setActivePlan(plan);
       triggerRowStatus('plan', `Power plan set to ${plan}`);
-    }
+    } else { triggerRowStatus('plan', 'Power plan was not changed. Restore Game Boost first, or check Windows permissions.'); }
   };
 
   return (
@@ -278,6 +287,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <button
           onClick={handleToggleGameBoost}
+          disabled={togglingBoost || gameBoostActive === null}
           className={`group p-5 rounded-2xl text-left transition-all active:scale-[0.98] flex flex-col justify-between space-y-4 ${
             gameBoostActive
               ? 'bg-textPrimary text-background'
@@ -297,18 +307,18 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
                 gameBoostActive ? 'bg-background/20 text-background' : 'bg-surfaceSubtle text-textTertiary'
               }`}
             >
-              {gameBoostActive === null ? 'UNKNOWN' : gameBoostActive ? 'ACTIVE' : 'TURBO'}
+              {togglingBoost ? 'WORKING' : restorePending ? 'RESTORE PENDING' : gameBoostActive === null ? 'UNKNOWN' : gameBoostActive ? 'ACTIVE' : 'OFF'}
             </span>
           </div>
 
           <div>
-            <span className="font-medium text-sm block tracking-tight">Turbo Boost</span>
+            <span className="font-medium text-sm block tracking-tight">{restorePending ? 'Retry restoring settings' : 'Game Boost'}</span>
             <span
               className={`text-[11px] block mt-0.5 ${
                 gameBoostActive ? 'text-background/80 font-mono' : 'text-textTertiary font-mono'
               }`}
             >
-              High-precision timer & game priority
+              Temporary power plan, timer & detected game priority
             </span>
           </div>
         </button>
@@ -340,7 +350,7 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
 
         <button
           onClick={handleToggleSilentMode}
-          disabled={togglingSilent || !silentMode}
+          disabled={true}
           className={`group p-5 rounded-2xl text-left transition-all active:scale-[0.98] flex flex-col justify-between space-y-4 ${
             silentMode?.isSilentModeActive
               ? 'bg-textPrimary text-background'
@@ -365,13 +375,13 @@ export const OptimizerView: React.FC<OptimizerViewProps> = ({
           </div>
 
           <div>
-            <span className="font-medium text-sm block tracking-tight">Quiet Profile</span>
+            <span className="font-medium text-sm block tracking-tight">Quiet profile unavailable</span>
             <span
               className={`text-[11px] block mt-0.5 ${
                 silentMode?.isSilentModeActive ? 'text-background/80 font-mono' : 'text-textTertiary font-mono'
               }`}
             >
-              Quiet fans & dampened idle spikes
+              Fan noise and temperature change are unmeasured
             </span>
           </div>
         </button>

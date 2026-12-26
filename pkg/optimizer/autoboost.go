@@ -10,30 +10,30 @@ import (
 
 // Known gaming executable patterns
 var knownGameExecutables = map[string]string{
-	"cs2.exe":                          "Counter-Strike 2",
-	"csgo.exe":                         "Counter-Strike: GO",
-	"valorant.exe":                     "VALORANT",
-	"valorant-win64-shipping.exe":      "VALORANT",
-	"league of legends.exe":            "League of Legends",
-	"leagueclient.exe":                 "League of Legends Client",
+	"cs2.exe":                           "Counter-Strike 2",
+	"csgo.exe":                          "Counter-Strike: GO",
+	"valorant.exe":                      "VALORANT",
+	"valorant-win64-shipping.exe":       "VALORANT",
+	"league of legends.exe":             "League of Legends",
+	"leagueclient.exe":                  "League of Legends Client",
 	"fortniteclient-win64-shipping.exe": "Fortnite",
-	"r5apex.exe":                       "Apex Legends",
-	"overwatch.exe":                    "Overwatch 2",
-	"gta5.exe":                         "Grand Theft Auto V",
-	"robloxplayerbeta.exe":             "Roblox",
-	"javaw.exe":                        "Minecraft (Java)",
-	"bedrock.exe":                      "Minecraft (Bedrock)",
-	"cyberpunk2077.exe":                "Cyberpunk 2077",
-	"dota2.exe":                        "Dota 2",
-	"rainbowsix.exe":                   "Rainbow Six Siege",
-	"destiny2.exe":                     "Destiny 2",
-	"genshinimpact.exe":                "Genshin Impact",
-	"pubg.exe":                         "PUBG: BATTLEGROUNDS",
-	"tslgame.exe":                      "PUBG: BATTLEGROUNDS",
-	"eldenring.exe":                    "ELDEN RING",
-	"rocketleague.exe":                 "Rocket League",
-	"warframe.x64.exe":                 "Warframe",
-	"cod.exe":                          "Call of Duty: Warzone",
+	"r5apex.exe":                        "Apex Legends",
+	"overwatch.exe":                     "Overwatch 2",
+	"gta5.exe":                          "Grand Theft Auto V",
+	"robloxplayerbeta.exe":              "Roblox",
+	"javaw.exe":                         "Minecraft (Java)",
+	"bedrock.exe":                       "Minecraft (Bedrock)",
+	"cyberpunk2077.exe":                 "Cyberpunk 2077",
+	"dota2.exe":                         "Dota 2",
+	"rainbowsix.exe":                    "Rainbow Six Siege",
+	"destiny2.exe":                      "Destiny 2",
+	"genshinimpact.exe":                 "Genshin Impact",
+	"pubg.exe":                          "PUBG: BATTLEGROUNDS",
+	"tslgame.exe":                       "PUBG: BATTLEGROUNDS",
+	"eldenring.exe":                     "ELDEN RING",
+	"rocketleague.exe":                  "Rocket League",
+	"warframe.x64.exe":                  "Warframe",
+	"cod.exe":                           "Call of Duty: Warzone",
 }
 
 type AutoBoostStatus struct {
@@ -41,6 +41,7 @@ type AutoBoostStatus struct {
 	ActiveGameName   string `json:"activeGameName"`
 	ActiveGamePid    int32  `json:"activeGamePid"`
 	IsBoosting       bool   `json:"isBoosting"`
+	Error            string `json:"error"`
 }
 
 type AutoBoostManager struct {
@@ -50,6 +51,8 @@ type AutoBoostManager struct {
 	activeGamePid  int32
 	isBoosting     bool
 	stopChan       chan struct{}
+	stopOnce       sync.Once
+	lastError      string
 }
 
 var (
@@ -60,7 +63,7 @@ var (
 func GetAutoBoostManager() *AutoBoostManager {
 	autoBoostOnce.Do(func() {
 		autoBoostInstance = &AutoBoostManager{
-			enabled:  true,
+			enabled:  false,
 			stopChan: make(chan struct{}),
 		}
 		go autoBoostInstance.watchdogLoop()
@@ -111,24 +114,19 @@ func (m *AutoBoostManager) checkRunningGames() {
 		}
 	}
 
-	if foundGameName != "" {
-		if !m.isBoosting || m.activeGamePid != foundGamePid {
-			m.activeGameName = foundGameName
-			m.activeGamePid = foundGamePid
-			m.isBoosting = true
-
-			// Engage Game Boost automatically!
-			_ = EnableGameBoost()
-			// Set high priority for the game process
-			_ = SetProcessHighPriority(foundGamePid)
+	if m.isBoosting && (foundGamePid != m.activeGamePid || !IsGameBoostActive()) {
+		result := DisableGameBoost()
+		if result.Error != "" {
+			m.lastError = result.Error
+			return
 		}
-	} else {
-		if m.isBoosting {
-			// Game exited, revert boost silently
-			m.activeGameName = ""
-			m.activeGamePid = 0
-			m.isBoosting = false
-			_ = DisableGameBoost()
+		m.activeGameName, m.activeGamePid, m.isBoosting = "", 0, false
+	}
+	if foundGamePid != 0 && !m.isBoosting && !IsGameBoostActive() {
+		result := enableGameBoostForPID(foundGamePid)
+		m.lastError = result.Error
+		if result.Error == "" && result.Active {
+			m.activeGameName, m.activeGamePid, m.isBoosting = foundGameName, foundGamePid, true
 		}
 	}
 }
@@ -141,19 +139,31 @@ func (m *AutoBoostManager) GetStatus() AutoBoostStatus {
 		AutoBoostEnabled: m.enabled,
 		ActiveGameName:   m.activeGameName,
 		ActiveGamePid:    m.activeGamePid,
-		IsBoosting:       m.isBoosting,
+		IsBoosting:       m.isBoosting && IsGameBoostActive(),
+		Error:            m.lastError,
 	}
 }
 
 func (m *AutoBoostManager) SetAutoBoostEnabled(enable bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.enabled = enable
 	if !enable && m.isBoosting {
+		result := DisableGameBoost()
+		m.lastError = result.Error
+		if result.Error != "" {
+			return false
+		}
 		m.isBoosting = false
-		m.activeGameName = ""
-		m.activeGamePid = 0
-		_ = DisableGameBoost()
+		m.activeGameName, m.activeGamePid = "", 0
 	}
-	return m.enabled
+	m.enabled = enable
+	return true
+}
+func ShutdownAutoBoost() error {
+	m := GetAutoBoostManager()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.enabled = false
+	m.stopOnce.Do(func() { close(m.stopChan) })
+	return ShutdownGameBoost()
 }

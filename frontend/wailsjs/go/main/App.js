@@ -185,3 +185,7 @@ export function ToggleScreenShareSilentMode(arg1) {
 export function ToggleStartupItem(arg1, arg2, arg3) {
   return window['go']['main']['App']['ToggleStartupItem'](arg1, arg2, arg3);
 }
+
+export function GetGameBoostStatus() {
+  return window["go"]["main"]["App"]["GetGameBoostStatus"]();
+}

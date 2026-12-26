@@ -18,7 +18,7 @@ type BenchmarkSummary struct {
 	MaxRamPercent   float64   `json:"maxRamPercent"`
 	MaxGpuTemp      uint32    `json:"maxGpuTemp"`
 	AvgGpuLoad      uint32    `json:"avgGpuLoad"`
-	StabilityScore  int       `json:"stabilityScore"` // 0-100%
+	StabilityScore  *int      `json:"stabilityScore"` // 0-100%
 	Verdict         string    `json:"verdict"`        // "Excellent Stability", "Optimal Gaming Load", etc.
 	StartTime       time.Time `json:"startTime"`
 	SamplesCount    int       `json:"samplesCount"`
@@ -28,6 +28,7 @@ type BenchmarkEngine struct {
 	mu          sync.RWMutex
 	isRunning   bool
 	startTime   time.Time
+	stoppedAt   time.Time
 	cpuSamples  []float64
 	ramSamples  []float64
 	gpuSamples  []uint32
@@ -63,6 +64,7 @@ func (b *BenchmarkEngine) StartBenchmark() BenchmarkSummary {
 
 	b.isRunning = true
 	b.startTime = time.Now()
+	b.stoppedAt = time.Time{}
 	b.cpuSamples = make([]float64, 0)
 	b.ramSamples = make([]float64, 0)
 	b.gpuSamples = make([]uint32, 0)
@@ -83,6 +85,7 @@ func (b *BenchmarkEngine) StopBenchmark() BenchmarkSummary {
 	}
 
 	b.isRunning = false
+	b.stoppedAt = time.Now()
 	close(b.stopChan)
 	b.lastSummary = b.getSummaryLocked()
 	return b.lastSummary
@@ -153,8 +156,8 @@ func (b *BenchmarkEngine) getSummaryLocked() BenchmarkSummary {
 	}
 
 	duration := int(time.Since(b.startTime).Seconds())
-	if !b.isRunning && !b.lastSummary.StartTime.IsZero() {
-		duration = b.lastSummary.DurationSeconds
+	if !b.stoppedAt.IsZero() {
+		duration = int(b.stoppedAt.Sub(b.startTime).Seconds())
 	}
 	summary.DurationSeconds = duration
 
@@ -163,7 +166,6 @@ func (b *BenchmarkEngine) getSummaryLocked() BenchmarkSummary {
 
 	if count == 0 {
 		summary.Verdict = "Session Starting..."
-		summary.StabilityScore = 100
 		return summary
 	}
 
@@ -184,7 +186,7 @@ func (b *BenchmarkEngine) getSummaryLocked() BenchmarkSummary {
 			maxRam = r
 		}
 	}
-	summary.AvgRamPercent = math.Round((sumRam/float64(count))*10) / 10
+	summary.AvgRamPercent = math.Round((sumRam/float64(max(1, len(b.ramSamples))))*10) / 10
 	summary.MaxRamPercent = math.Round(maxRam*10) / 10
 
 	var maxTemp uint32
@@ -195,17 +197,14 @@ func (b *BenchmarkEngine) getSummaryLocked() BenchmarkSummary {
 	}
 	summary.MaxGpuTemp = maxTemp
 
-	// Compute stability verdict
-	if maxTemp > 85 {
-		summary.Verdict = "⚠️ High Thermal Spike (Check Cooling)"
-		summary.StabilityScore = 78
-	} else if summary.MaxCpuPercent > 95 {
-		summary.Verdict = "⚡ Heavy CPU Load (High Responsiveness)"
-		summary.StabilityScore = 92
-	} else {
-		summary.Verdict = "🟢 Flawless Stability & Optimal Thermals"
-		summary.StabilityScore = 99
+	// Resource telemetry is not a frame-time stability benchmark.
+	summary.Verdict = "Resource telemetry recorded. FPS, input latency and frame-time stability were not measured."
+	if len(b.gpuSamples) > 0 {
+		var sum uint64
+		for _, load := range b.gpuSamples {
+			sum += uint64(load)
+		}
+		summary.AvgGpuLoad = uint32(sum / uint64(len(b.gpuSamples)))
 	}
-
 	return summary
 }

@@ -64,7 +64,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
 }) => {
   const totalCleanableMb = scanResult.totalCleanableMb + gameDuplicates.totalDuplicateMb;
   const hasUnavailableSource = scanUnavailable || gameScanUnavailable;
-  const hasCleanableItems = scanResult.categories.some((category) => category.sizeMb > 0.1)
+  const hasCleanableItems = scanResult.categories.some((category) => category.cleanable && category.sizeMb > 0.1)
     || gameDuplicates.items.some((item) => item.sizeMb > 0);
   const allSourcesUnavailable = scanUnavailable && gameScanUnavailable;
   const canCleanEverything = !hasUnavailableSource && hasCleanableItems;
@@ -86,7 +86,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
             )}
           </div>
           <p className="text-xs text-textSecondary font-normal">
-            Shader caches, system crash logs, temporary files, and duplicate game installers
+            Unused user temp files and crash dumps older than 7 days. Game folders, active caches, Windows Update data and the Recycle Bin are excluded.
           </p>
           {!scanning && hasUnavailableSource && !allSourcesUnavailable && (
             <p className="text-xs text-textTertiary" role="status">
@@ -113,7 +113,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
           ) : (
             <>
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Clean Everything</span>
+              <span>Clean old temporary files</span>
             </>
           )}
         </button>
@@ -155,6 +155,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
         ))}
       </div>
 
+      {gameDuplicates.disabledReason && <p className="text-xs text-textSecondary" role="status">{gameDuplicates.disabledReason}</p>}
       <div className="divide-y divide-white/[0.015] border-t border-white/[0.02] pt-1">
         {(filterTab === 'all' || filterTab === 'system') && scanResult.categories.map((category) => (
           <div key={category.id} className="py-3 flex items-center justify-between hover:bg-surfaceHover/50 px-2 rounded-xl transition-colors">
@@ -179,7 +180,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onCleanCategory(category.id, category.name)}
-                disabled={cleaningAll || scanning || cleaningId !== null || purgingGameId !== null || category.sizeMb <= 0.1 || scanUnavailable}
+                disabled={cleaningAll || scanning || cleaningId !== null || purgingGameId !== null || !category.cleanable || category.sizeMb <= 0.1 || scanUnavailable}
                 aria-label={`Clean ${category.name}`}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-textSecondary disabled:cursor-not-allowed disabled:opacity-40 ${
                   category.sizeMb > 0.1 && !scanUnavailable
@@ -192,7 +193,7 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
                 ) : category.sizeMb > 0.1 ? (
                   'Clean'
                 ) : (
-                  'Cleaned'
+                  'No eligible files'
                 )}
               </button>
             </div>
@@ -255,8 +256,8 @@ export const StorageCleanupPanel: React.FC<StorageCleanupPanelProps> = ({
         {!scanning && !hasUnavailableSource && !hasCleanableItems && (
           <div className="py-8 text-center text-xs font-mono text-textTertiary flex flex-col items-center justify-center space-y-1">
             <CheckCircle2 className="w-5 h-5 text-textSecondary" aria-hidden="true" />
-            <span className="text-textPrimary font-medium">All Clean</span>
-            <span>No cleanable caches or duplicate files were found.</span>
+            <span className="text-textPrimary font-medium">No eligible old files</span>
+            <span>Recent, locked, linked and protected files are preserved.</span>
           </div>
         )}
       </div>

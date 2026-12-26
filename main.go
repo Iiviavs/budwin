@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"embed"
+	"github.com/Iiviavs/budwin/pkg/optimizer"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -28,13 +30,14 @@ func main() {
 	}
 
 	err := wails.Run(&options.App{
-		Title:             "budwin",
-		Width:             1060,
-		Height:            700,
-		MinWidth:          180,
-		MinHeight:         32,
-		Frameless:         true,
-		HideWindowOnClose: true,
+		Title:              "budwin",
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9bbf41d1-4459-4dc8-9a01-f5b3dfd166c5"},
+		Width:              1060,
+		Height:             700,
+		MinWidth:           180,
+		MinHeight:          32,
+		Frameless:          true,
+		HideWindowOnClose:  true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
@@ -44,6 +47,9 @@ func main() {
 			tray.InitTray(ctx, tempIcon)
 		},
 		OnShutdown: func(ctx context.Context) {
+			if err := optimizer.ShutdownAutoBoost(); err != nil {
+				log.Printf("Game Boost restore pending: %v", err)
+			}
 			tray.RemoveTray()
 		},
 		Bind: []interface{}{

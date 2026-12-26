@@ -1,24 +1,16 @@
 package storage
 
 import (
+	"golang.org/x/sys/windows"
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"syscall"
+	"time"
+	"unsafe"
 )
 
-var (
-	shell32DLL         = syscall.NewLazyDLL("shell32.dll")
-	shEmptyRecycleBinW = shell32DLL.NewProc("SHEmptyRecycleBinW")
-)
-
-const (
-	SHERB_NOCONFIRMATION = 0x00000001
-	SHERB_NOPROGRESSUI   = 0x00000002
-	SHERB_NOSOUND        = 0x00000004
-)
+const minimumAge = 7 * 24 * time.Hour
 
 type StorageCategoryItem struct {
 	ID          string  `json:"id"`
@@ -28,241 +20,136 @@ type StorageCategoryItem struct {
 	Cleanable   bool    `json:"cleanable"`
 	IconType    string  `json:"iconType"`
 }
-
 type StorageScanResult struct {
 	TotalCleanableMb float64               `json:"totalCleanableMb"`
 	Categories       []StorageCategoryItem `json:"categories"`
 }
 
-// isFileCleanable checks if a file is safe to clean and NOT locked by an active process or virtual disk
-func isFileCleanable(path string, info os.FileInfo) bool {
-	if info == nil || info.IsDir() {
-		return false
+// TEMP/TMP overrides are not authorization to delete an arbitrary tree.
+func cleanupRoots() []string {
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" || !filepath.IsAbs(base) {
+		return nil
 	}
-	name := strings.ToLower(info.Name())
-	// Ignore WSL/Docker virtual disk images and active system drivers
-	if strings.HasSuffix(name, ".vhdx") || strings.HasSuffix(name, ".vhd") || strings.HasSuffix(name, ".sys") || strings.HasPrefix(name, "swap") {
-		return false
-	}
-	// Try opening in read-write mode to verify the file is not currently locked by an active application
-	f, err := os.OpenFile(path, os.O_RDWR, 0666)
+	return []string{filepath.Join(base, "Temp"), filepath.Join(base, "CrashDumps")}
+}
+
+// Pin directories against rename/deletion while walking, rejecting every kind
+// of reparse point, including junctions.
+func lockDirectory(path string) (windows.Handle, error) {
+	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err != nil || info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		windows.CloseHandle(h)
+		return 0, windows.ERROR_ACCESS_DENIED
+	}
+	return h, nil
+}
+func eligibleFile(info windows.ByHandleFileInformation, cutoff time.Time) bool {
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_READONLY|windows.FILE_ATTRIBUTE_SYSTEM) != 0 || info.NumberOfLinks != 1 {
 		return false
 	}
-	f.Close()
-	return true
+	return time.Unix(0, info.LastWriteTime.Nanoseconds()).Before(cutoff)
 }
-
-func getDirSizeMb(dirPath string) float64 {
-	if _, err := os.Stat(dirPath); os.IsNotExist(err) {
+func visitFile(path string, cutoff time.Time, remove bool) int64 {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".vhd" || ext == ".vhdx" || ext == ".sys" || strings.HasPrefix(strings.ToLower(filepath.Base(path)), "swap") {
 		return 0
 	}
-	var totalSize int64
-	_ = filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
-		if err == nil && isFileCleanable(path, info) {
-			totalSize += info.Size()
-		}
-		return nil
-	})
-	return math.Round((float64(totalSize)/(1024*1024))*10) / 10
-}
-
-func cleanDirContents(dirPath string) float64 {
-	if _, err := os.Stat(dirPath); os.IsNotExist(err) {
-		return 0
-	}
-	initialSize := getDirSizeMb(dirPath)
-
-	var files []string
-	var dirs []string
-	err := filepath.Walk(dirPath, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil {
-			return nil
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if info.IsDir() {
-			dirs = append(dirs, path)
-			return nil
-		}
-		if isFileCleanable(path, info) {
-			files = append(files, path)
-		}
-		return nil
-	})
+	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0
 	}
-
-	for _, path := range files {
-		_ = os.Chmod(path, 0666)
-		_ = os.Remove(path)
+	// Exclusive access: a writable shared open does not prove a file is unused.
+	h, err := windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES|windows.DELETE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0
 	}
-
-	// Remove only directories that became empty. This preserves locked or
-	// intentionally skipped files and never follows/removes symlink targets.
-	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
-	for _, dir := range dirs {
-		if dir != dirPath {
-			_ = os.Remove(dir)
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &info) != nil || !eligibleFile(info, cutoff) {
+		return 0
+	}
+	if remove {
+		// Delete the inspected handle, never reopen a potentially replaced path.
+		deleteFile := byte(1)
+		if windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &deleteFile, uint32(unsafe.Sizeof(deleteFile))) != nil {
+			return 0
 		}
 	}
-
-	remainingSize := getDirSizeMb(dirPath)
-	freed := initialSize - remainingSize
-	if freed < 0 {
-		freed = 0
-	}
-	return math.Round(freed*10) / 10
+	return int64(uint64(info.FileSizeHigh)<<32 | uint64(info.FileSizeLow))
 }
-
-// ScanCleanableStorage calculates genuine real-time cleanable disk sizes
+func walkLocked(dir string, cutoff time.Time, remove bool) int64 {
+	h, err := lockDirectory(dir)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(h)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var size int64
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			size += walkLocked(path, cutoff, remove)
+		} else {
+			size += visitFile(path, cutoff, remove)
+		}
+	}
+	return size
+}
+func cleanRoot(root string, remove bool) int64 {
+	root = filepath.Clean(root)
+	if !filepath.IsAbs(root) || strings.HasPrefix(root, `\\`) {
+		return 0
+	}
+	// Pin ancestors too: refuse redirected profile paths instead of following
+	// them outside the selected local tree.
+	var handles []windows.Handle
+	defer func() {
+		for _, h := range handles {
+			windows.CloseHandle(h)
+		}
+	}()
+	for parent := filepath.Dir(root); ; parent = filepath.Dir(parent) {
+		h, err := lockDirectory(parent)
+		if err != nil {
+			return 0
+		}
+		handles = append(handles, h)
+		if parent == filepath.Dir(parent) {
+			break
+		}
+	}
+	return walkLocked(root, time.Now().Add(-minimumAge), remove)
+}
+func temporaryBytes(remove bool) int64 {
+	var size int64
+	for _, root := range cleanupRoots() {
+		size += cleanRoot(root, remove)
+	}
+	return size
+}
 func ScanCleanableStorage() StorageScanResult {
-	userProfile := os.Getenv("USERPROFILE")
-	localAppData := os.Getenv("LOCALAPPDATA")
-	windir := os.Getenv("WINDIR")
-	if windir == "" {
-		windir = "C:\\Windows"
-	}
-
-	// 1. DirectX & GPU Shader Cache
-	d3dCache := filepath.Join(localAppData, "D3DSCache")
-	nvCache := filepath.Join(localAppData, "NVIDIA", "DXCache")
-	nvGlCache := filepath.Join(localAppData, "NVIDIA", "GLCache")
-	amdCache := filepath.Join(localAppData, "AMD", "DxCache")
-	shaderSize := getDirSizeMb(d3dCache) + getDirSizeMb(nvCache) + getDirSizeMb(nvGlCache) + getDirSizeMb(amdCache)
-
-	// 2. Windows Temp, Logs & Crash Dumps (cleanable files only)
-	userTemp := os.TempDir()
-	winTemp := filepath.Join(windir, "Temp")
-	crashDumps := filepath.Join(localAppData, "CrashDumps")
-	werReports := filepath.Join(localAppData, "Microsoft", "Windows", "WER")
-	tempSize := getDirSizeMb(userTemp) + getDirSizeMb(winTemp) + getDirSizeMb(crashDumps) + getDirSizeMb(werReports)
-
-	// 3. Windows Update Download Cache
-	swDist := filepath.Join(windir, "SoftwareDistribution", "Download")
-	winUpdateSize := getDirSizeMb(swDist)
-
-	// 4. Browser & Web Caches (Chrome, Edge, Discord, Steam)
-	chromeCache := filepath.Join(localAppData, "Google", "Chrome", "User Data", "Default", "Cache")
-	edgeCache := filepath.Join(localAppData, "Microsoft", "Edge", "User Data", "Default", "Cache")
-	discordCache := filepath.Join(userProfile, "AppData", "Roaming", "discord", "Cache")
-	steamCache := filepath.Join(localAppData, "Steam", "htmlcache")
-	browserCacheSize := getDirSizeMb(chromeCache) + getDirSizeMb(edgeCache) + getDirSizeMb(discordCache) + getDirSizeMb(steamCache)
-
-	// 5. Windows Recycle Bin
-	recycleBinSize := 0.0
-
-	total := math.Round((shaderSize+tempSize+winUpdateSize+browserCacheSize+recycleBinSize)*10) / 10
-
-	categories := []StorageCategoryItem{
-		{
-			ID:          "shaders",
-			Name:        "DirectX & GPU Shader Cache",
-			Description: "Compiled game shaders (NVIDIA/AMD/D3D). Cleans texture stutter.",
-			SizeMb:      shaderSize,
-			Cleanable:   shaderSize > 0.1,
-			IconType:    "zap",
-		},
-		{
-			ID:          "browsercache",
-			Name:        "Browser & Client Web Caches",
-			Description: "Chrome, Edge, Steam & Discord HTTP cache assets.",
-			SizeMb:      browserCacheSize,
-			Cleanable:   browserCacheSize > 0.1,
-			IconType:    "layers",
-		},
-		{
-			ID:          "temp",
-			Name:        "System & User Temp / Crash Dumps",
-			Description: "%TEMP% application logs, crash dumps, and installer traces.",
-			SizeMb:      tempSize,
-			Cleanable:   tempSize > 0.1,
-			IconType:    "trash",
-		},
-		{
-			ID:          "winupdate",
-			Name:        "Windows Update Download Cache",
-			Description: "Leftover installers from completed Windows updates.",
-			SizeMb:      winUpdateSize,
-			Cleanable:   winUpdateSize > 0.1,
-			IconType:    "refresh",
-		},
-		{
-			ID:          "recyclebin",
-			Name:        "Windows Recycle Bin",
-			Description: "Permanently empty deleted trash items from all drives.",
-			SizeMb:      recycleBinSize,
-			Cleanable:   false,
-			IconType:    "archive",
-		},
-	}
-
-	return StorageScanResult{
-		TotalCleanableMb: total,
-		Categories:       categories,
-	}
+	mb := math.Round(float64(temporaryBytes(false))/(1024*1024)*10) / 10
+	return StorageScanResult{TotalCleanableMb: mb, Categories: []StorageCategoryItem{
+		{ID: "temp", Name: "Old user temp files & crash dumps", Description: "Unused regular files older than 7 days. Locked files, links, system files and virtual disks are skipped.", SizeMb: mb, Cleanable: mb > 0.1, IconType: "trash"},
+	}}
 }
-
-// CleanStorageCategory clears specific or all storage categories and returns actual freed MB
 func CleanStorageCategory(categoryID string) float64 {
-	userProfile := os.Getenv("USERPROFILE")
-	localAppData := os.Getenv("LOCALAPPDATA")
-	windir := os.Getenv("WINDIR")
-	if windir == "" {
-		windir = "C:\\Windows"
+	if categoryID != "temp" && categoryID != "all" {
+		return 0
 	}
-
-	var totalFreed float64
-
-	switch categoryID {
-	case "shaders":
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "D3DSCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "NVIDIA", "DXCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "NVIDIA", "GLCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "AMD", "DxCache"))
-
-	case "browsercache":
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Google", "Chrome", "User Data", "Default", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Microsoft", "Edge", "User Data", "Default", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(userProfile, "AppData", "Roaming", "discord", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Steam", "htmlcache"))
-
-	case "temp":
-		totalFreed += cleanDirContents(os.TempDir())
-		totalFreed += cleanDirContents(filepath.Join(windir, "Temp"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "CrashDumps"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Microsoft", "Windows", "WER"))
-
-	case "winupdate":
-		totalFreed += cleanDirContents(filepath.Join(windir, "SoftwareDistribution", "Download"))
-
-	case "recyclebin":
-		shEmptyRecycleBinW.Call(0, 0, uintptr(SHERB_NOCONFIRMATION|SHERB_NOPROGRESSUI|SHERB_NOSOUND))
-		totalFreed += 0.0
-
-	case "all":
-		// Clean all
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "D3DSCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "NVIDIA", "DXCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "NVIDIA", "GLCache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "AMD", "DxCache"))
-
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Google", "Chrome", "User Data", "Default", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Microsoft", "Edge", "User Data", "Default", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(userProfile, "AppData", "Roaming", "discord", "Cache"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Steam", "htmlcache"))
-
-		totalFreed += cleanDirContents(os.TempDir())
-		totalFreed += cleanDirContents(filepath.Join(windir, "Temp"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "CrashDumps"))
-		totalFreed += cleanDirContents(filepath.Join(localAppData, "Microsoft", "Windows", "WER"))
-
-		totalFreed += cleanDirContents(filepath.Join(windir, "SoftwareDistribution", "Download"))
-
-		shEmptyRecycleBinW.Call(0, 0, uintptr(SHERB_NOCONFIRMATION|SHERB_NOPROGRESSUI|SHERB_NOSOUND))
-	}
-
-	return math.Round(totalFreed*10) / 10
+	return float64(temporaryBytes(true)) / (1024 * 1024)
 }
+func CleanTemporaryFiles() float64 { return CleanStorageCategory("temp") }
