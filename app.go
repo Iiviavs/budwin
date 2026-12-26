@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"syscall"
 
 	"github.com/Iiviavs/budwin/pkg/hardware"
@@ -38,6 +39,9 @@ func NewApp() *App {
 // startup is called when the app starts.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	if err := optimizer.RecoverGameBoost(); err != nil {
+		log.Printf("Game Boost recovery pending: %v", err)
+	}
 	// Start Auto-Boost Game Watchdog
 	_ = optimizer.GetAutoBoostManager()
 }
@@ -132,10 +136,7 @@ func (a *App) GetActivePowerPlan() string {
 
 // Input Lag Reducer API
 func (a *App) ToggleHighPrecisionTimer(enable bool) bool {
-	if enable {
-		return optimizer.EnableHighPrecisionTimer()
-	}
-	return optimizer.DisableHighPrecisionTimer()
+	return optimizer.SetUserTimerRequest(enable)
 }
 
 func (a *App) IsTimerActive() bool {
@@ -311,3 +312,5 @@ func (a *App) HideWindow() {
 func (a *App) ShowWindow() {
 	runtime.WindowShow(a.ctx)
 }
+
+func (a *App) GetGameBoostStatus() optimizer.GameBoostResult { return optimizer.GetGameBoostStatus() }

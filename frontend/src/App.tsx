@@ -59,7 +59,7 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [multiMonitorSettings, setMultiMonitorSettings] = useState<MultiMonitorSettings>({
     dimSecondaryMonitors: false,
-    autoDimOnGameLaunch: true,
+    autoDimOnGameLaunch: false,
   });
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export function App() {
   const [drives, setDrives] = useState<DriveItem[]>([]);
   const [powerPlan, setPowerPlan] = useState('Balanced');
   const [targetProcess, setTargetProcess] = useState<ProcessItem | null>(null);
-  const [timerActive, setTimerActive] = useState(true);
+  const [timerActive, setTimerActive] = useState(false);
   const telemetryInFlight = useRef(false);
 
   const [history, setHistory] = useState<{
@@ -125,15 +125,21 @@ export function App() {
           setTelemetry(telem);
 
           setHistory((prev) => ({
-            cpu: [...prev.cpu.slice(1), telem.cpuPercent],
-            gpu: [...prev.gpu.slice(1), telem.gpu?.isAvailable ? telem.gpu.coreUtilization : 0],
-            ram: [...prev.ram.slice(1), telem.ramPercent],
-            net: [...prev.net.slice(1), telem.netInKb],
+            cpu: [...prev.cpu.slice(-59), telem.cpuPercent],
+            gpu: [...prev.gpu.slice(-59), telem.gpu?.isAvailable ? telem.gpu.coreUtilization : 0],
+            ram: [...prev.ram.slice(-59), telem.ramPercent],
+            net: [...prev.net.slice(-59), telem.netInKb],
           }));
 
           if (window.go?.main?.App?.GetActiveAlerts) {
             const activeAlerts = await window.go.main.App.GetActiveAlerts();
             setAlerts(activeAlerts || []);
+          }
+
+          if (window.go?.main?.App?.GetGameBoostStatus) {
+            const boost = await window.go.main.App.GetGameBoostStatus();
+            setTimerActive(boost.timerActive);
+            setPowerPlan(boost.powerPlan);
           }
 
           if (window.go?.main?.App?.GetAutoBoostStatus) {
@@ -326,13 +332,6 @@ export function App() {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const handleQuickPurge = async (): Promise<number | null> => {
-    if (window.go?.main?.App?.PurgeStandbyRAM) {
-      return await window.go.main.App.PurgeStandbyRAM();
-    }
-    return null;
-  };
-
   const handleToggleTimer = async (): Promise<boolean> => {
     if (!window.go?.main?.App?.ToggleHighPrecisionTimer) return false;
     const nextState = !timerActive;
@@ -349,7 +348,7 @@ export function App() {
           timerActive={timerActive}
           onExpand={() => switchViewMode('full')}
           onClose={() => window.runtime?.WindowHide?.()}
-          onQuickPurge={async () => { await handleQuickPurge(); }}
+          onQuickPurge={undefined}
         />
       </div>
     );
@@ -392,7 +391,7 @@ export function App() {
           telemetry={telemetry}
           gameBoostActive={autoBoostStatus?.isBoosting || false}
           activeGameName={autoBoostStatus?.activeGameName}
-          onQuickPurge={async () => { await handleQuickPurge(); }}
+          onQuickPurge={undefined}
           updateInfo={updateInfo}
         />
 
@@ -407,7 +406,7 @@ export function App() {
               themeMode={themeMode}
               onToggleThemeMode={toggleThemeMode}
               onToggleTimer={handleToggleTimer}
-              onPurgeStandby={handleQuickPurge}
+              onPurgeStandby={undefined}
               onNavigateTab={setActiveTab}
             />
           )}

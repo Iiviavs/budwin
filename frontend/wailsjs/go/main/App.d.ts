@@ -96,3 +96,5 @@ export function ToggleHighPrecisionTimer(arg1:boolean):Promise<boolean>;
 export function ToggleScreenShareSilentMode(arg1:boolean):Promise<optimizer.SilentModeStatus>;
 
 export function ToggleStartupItem(arg1:string,arg2:string,arg3:boolean):Promise<boolean>;
+
+export function GetGameBoostStatus():Promise<optimizer.GameBoostResult>;

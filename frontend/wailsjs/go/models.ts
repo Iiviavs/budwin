@@ -151,11 +151,12 @@ export namespace hardware {
 export namespace optimizer {
 	
 	export class AudioLatencyStatus {
+        error: string;
 	    isOptimized: boolean;
-	    bufferLatencyMs: number;
+	    bufferLatencyMs: number | null;
 	    mmcssPriority: string;
-	    exclusiveMode: boolean;
-	    systemResponsive: number;
+	    exclusiveMode: boolean | null;
+	    systemResponsive: number | null;
 	
 	    static createFrom(source: any = {}) {
 	        return new AudioLatencyStatus(source);
@@ -163,6 +164,7 @@ export namespace optimizer {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+            this.error = source["error"];
 	        this.isOptimized = source["isOptimized"];
 	        this.bufferLatencyMs = source["bufferLatencyMs"];
 	        this.mmcssPriority = source["mmcssPriority"];
@@ -171,6 +173,7 @@ export namespace optimizer {
 	    }
 	}
 	export class AutoBoostStatus {
+        error: string;
 	    autoBoostEnabled: boolean;
 	    activeGameName: string;
 	    activeGamePid: number;
@@ -182,6 +185,7 @@ export namespace optimizer {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+            this.error = source["error"];
 	        this.autoBoostEnabled = source["autoBoostEnabled"];
 	        this.activeGameName = source["activeGameName"];
 	        this.activeGamePid = source["activeGamePid"];
@@ -197,7 +201,7 @@ export namespace optimizer {
 	    maxRamPercent: number;
 	    maxGpuTemp: number;
 	    avgGpuLoad: number;
-	    stabilityScore: number;
+	    stabilityScore: number | null;
 	    verdict: string;
 	    // Go type: time
 	    startTime: any;
@@ -242,11 +246,12 @@ export namespace optimizer {
 		}
 	}
 	export class FpsTweakStatus {
-	    ultimatePowerPlanActive: boolean;
-	    gameDvrDisabled: boolean;
-	    cpuCoreParkingDisabled: boolean;
-	    highPriorityQueueActive: boolean;
-	    gpuSchedulingUnlocked: boolean;
+        error: string;
+	    ultimatePowerPlanActive: boolean | null;
+	    gameDvrDisabled: boolean | null;
+	    cpuCoreParkingDisabled: boolean | null;
+	    highPriorityQueueActive: boolean | null;
+	    gpuSchedulingUnlocked: boolean | null;
 	
 	    static createFrom(source: any = {}) {
 	        return new FpsTweakStatus(source);
@@ -254,6 +259,7 @@ export namespace optimizer {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+            this.error = source["error"];
 	        this.ultimatePowerPlanActive = source["ultimatePowerPlanActive"];
 	        this.gameDvrDisabled = source["gameDvrDisabled"];
 	        this.cpuCoreParkingDisabled = source["cpuCoreParkingDisabled"];
@@ -262,6 +268,8 @@ export namespace optimizer {
 	    }
 	}
 	export class GameBoostResult {
+        error: string;
+        restorePending: boolean;
 	    active: boolean;
 	    freedRamMb: number;
 	    timerActive: boolean;
@@ -273,6 +281,8 @@ export namespace optimizer {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+            this.error = source["error"];
+            this.restorePending = source["restorePending"];
 	        this.active = source["active"];
 	        this.freedRamMb = source["freedRamMb"];
 	        this.timerActive = source["timerActive"];
@@ -314,9 +324,10 @@ export namespace optimizer {
 	    }
 	}
 	export class SilentModeStatus {
+        error: string;
 	    isSilentModeActive: boolean;
-	    estimatedFanDb: string;
-	    cpuTempReductionC: number;
+	    estimatedFanDb: string | null;
+	    cpuTempReductionC: number | null;
 	    profileName: string;
 	
 	    static createFrom(source: any = {}) {
@@ -325,6 +336,7 @@ export namespace optimizer {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+            this.error = source["error"];
 	        this.isSilentModeActive = source["isSilentModeActive"];
 	        this.estimatedFanDb = source["estimatedFanDb"];
 	        this.cpuTempReductionC = source["cpuTempReductionC"];
@@ -434,6 +446,7 @@ export namespace storage {
 	    }
 	}
 	export class GameHunterScanResult {
+        disabledReason: string;
 	    totalDuplicateMb: number;
 	    items: GameDuplicateItem[];
 	
@@ -444,6 +457,7 @@ export namespace storage {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.totalDuplicateMb = source["totalDuplicateMb"];
+            this.disabledReason = source["disabledReason"];
 	        this.items = this.convertValues(source["items"], GameDuplicateItem);
 	    }
 	

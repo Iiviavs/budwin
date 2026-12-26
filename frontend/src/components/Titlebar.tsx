@@ -44,7 +44,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
         <span className="w-px h-2.5 bg-textTertiary/20" />
         <span className="flex items-center space-x-1 font-mono text-textSecondary">
           <Zap className="w-3 h-3 text-textTertiary" />
-          <span>{timerActive ? '1.0ms' : '15.6ms'}</span>
+          <span>{timerActive ? '1 ms requested' : 'System managed'}</span>
         </span>
       </div>
 

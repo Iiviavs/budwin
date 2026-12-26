@@ -243,6 +243,8 @@ export const LatencyTesterView: React.FC<LatencyTesterViewProps> = ({
           </div>
 
           <button
+            disabled
+            title="Display dimming is not implemented"
             onClick={() =>
               onUpdateMonitorSettings({
                 ...multiMonitorSettings,
@@ -255,7 +257,7 @@ export const LatencyTesterView: React.FC<LatencyTesterViewProps> = ({
                 : 'bg-transparent text-textTertiary hover:text-textPrimary'
             }`}
           >
-            {multiMonitorSettings.dimSecondaryMonitors ? 'ACTIVE' : 'OFF'}
+            Unavailable
           </button>
         </div>
 

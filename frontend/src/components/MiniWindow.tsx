@@ -145,7 +145,7 @@ export const MiniWindow: React.FC<MiniWindowProps> = ({
         <div className="bg-surfaceSubtle rounded-xl p-2 flex items-center justify-between text-xs">
           <div className="flex items-center space-x-2">
             <Zap className="w-3.5 h-3.5 text-textSecondary" />
-            <span className="text-[11px] font-medium text-textPrimary">Kernel Timer: {timerActive ? '1.0ms' : '15.6ms'}</span>
+            <span className="text-[11px] font-medium text-textPrimary">Timer request: {timerActive ? '1 ms requested' : 'System managed'}</span>
           </div>
           <button
             onClick={handleToggleTimer}

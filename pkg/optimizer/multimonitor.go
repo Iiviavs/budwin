@@ -35,7 +35,7 @@ const MONITORINFOF_PRIMARY = 0x00000001
 
 var currentMonitorSettings = MultiMonitorSettings{
 	DimSecondaryMonitors: false,
-	AutoDimOnGameLaunch:  true,
+	AutoDimOnGameLaunch:  false,
 }
 
 // GetMonitors lists all connected physical displays
@@ -90,6 +90,7 @@ func GetMultiMonitorSettings() MultiMonitorSettings {
 }
 
 func SetMultiMonitorSettings(settings MultiMonitorSettings) MultiMonitorSettings {
-	currentMonitorSettings = settings
+	// Dimming is not implemented; do not report requests as applied.
+	currentMonitorSettings = MultiMonitorSettings{}
 	return currentMonitorSettings
 }

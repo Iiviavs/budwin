@@ -181,8 +181,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Zap className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-xs font-medium text-textPrimary block">1.0ms Kernel Clock Auto-Lock</span>
-              <span className="text-[11px] text-textTertiary">Current Windows timer setting</span>
+              <span className="text-xs font-medium text-textPrimary block">1 ms timer request</span>
+              <span className="text-[11px] text-textTertiary">Budwin timer request; actual input latency is unmeasured</span>
             </div>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-surfaceSubtle text-textSecondary">

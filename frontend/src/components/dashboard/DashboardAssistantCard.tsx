@@ -43,7 +43,7 @@ export const DashboardAssistantCard: React.FC<DashboardAssistantCardProps> = ({
     try {
       const changed = await onToggleTimer();
       setFeedback(changed
-        ? `Kernel timer changed to ${timerActive ? '15.6ms' : '1.0ms'}.`
+        ? timerActive ? 'Timer request released.' : '1 ms timer requested; latency is unmeasured.'
         : 'Unable to change kernel timer.');
     } catch (error) {
       console.error('Failed to change kernel timer', error);
@@ -97,10 +97,10 @@ export const DashboardAssistantCard: React.FC<DashboardAssistantCardProps> = ({
           </div>
           <div>
             <span className="block font-medium text-[13px] text-textPrimary tracking-tight">
-              Purge RAM
+              Memory tool unavailable
             </span>
             <span className="text-[10px] text-textTertiary font-mono block mt-0.5">
-              Reclaim standby
+              Working-set trimming disabled
             </span>
           </div>
         </button>
@@ -115,10 +115,10 @@ export const DashboardAssistantCard: React.FC<DashboardAssistantCardProps> = ({
           </div>
           <div>
             <span className="block font-medium text-[13px] text-textPrimary tracking-tight">
-              {timerActive ? '1.0ms Timer' : 'Standard'}
+              {timerActive ? '1 ms request' : 'Standard'}
             </span>
             <span className="text-[10px] text-textTertiary font-mono block mt-0.5">
-              {timerActive ? 'High resolution' : '15.6ms base'}
+              {timerActive ? 'High resolution' : 'System managed'}
             </span>
           </div>
         </button>

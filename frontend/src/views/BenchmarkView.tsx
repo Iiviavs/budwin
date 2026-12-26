@@ -20,7 +20,7 @@ export const BenchmarkView: React.FC<BenchmarkViewProps> = ({
     maxRamPercent: 0,
     maxGpuTemp: 0,
     avgGpuLoad: 0,
-    stabilityScore: 100,
+    stabilityScore: null,
     verdict: 'No active session. Click Start Benchmark before launching intensive workloads.',
     samplesCount: 0,
   });
@@ -113,7 +113,7 @@ export const BenchmarkView: React.FC<BenchmarkViewProps> = ({
             <div>
               <span className="text-xs font-medium text-textPrimary block">Automatic Workload Detection</span>
               <span className="text-[11px] text-textTertiary">
-                Engages 1.0ms timer and purges standby cache when foreground games launch
+                Opt in to temporary power, timer and game-priority changes for detected games
               </span>
             </div>
           </div>
@@ -157,7 +157,7 @@ export const BenchmarkView: React.FC<BenchmarkViewProps> = ({
             </div>
             <div>
               <span className="text-[10px] font-mono text-textTertiary uppercase tracking-wider block">
-                Session Performance Verdict
+                Session telemetry
               </span>
               <h3 className="text-sm font-medium text-textPrimary mt-0.5">{benchmark.verdict}</h3>
               <p className="text-xs text-textTertiary mt-0.5 font-mono">
@@ -168,10 +168,10 @@ export const BenchmarkView: React.FC<BenchmarkViewProps> = ({
 
           <div className="text-right bg-surfaceSubtle px-3 py-2 rounded-xl">
             <span className="text-[10px] text-textTertiary font-mono block uppercase tracking-wider">
-              Stability Score
+              Frame-time stability
             </span>
             <span className="text-lg font-medium text-textPrimary font-mono tabular-nums">
-              {benchmark.samplesCount > 0 ? `${benchmark.stabilityScore}%` : '—'}
+              Unmeasured
             </span>
           </div>
         </div>

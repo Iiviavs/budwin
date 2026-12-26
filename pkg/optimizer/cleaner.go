@@ -1,11 +1,12 @@
 package optimizer
 
 import (
-	"os"
+	"errors"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/Iiviavs/budwin/pkg/storage"
 )
 
 const (
@@ -13,50 +14,7 @@ const (
 	GuidHighPerformance = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
 )
 
-func CleanTempFiles() (float64, error) {
-	tempDir := os.Getenv("TEMP")
-	if tempDir == "" {
-		tempDir = os.Getenv("TMP")
-	}
-	if tempDir == "" {
-		return 0, nil
-	}
-
-	var totalBytesFreed int64
-	var cleanableFiles []string
-
-	err := filepath.Walk(tempDir, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return nil // Locked/inaccessible entries should not abort the cleanup.
-		}
-		if info == nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil
-		}
-		file, openErr := os.OpenFile(path, os.O_RDWR, 0666)
-		if openErr == nil {
-			_ = file.Close()
-			cleanableFiles = append(cleanableFiles, path)
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-
-	for _, path := range cleanableFiles {
-		info, statErr := os.Stat(path)
-		if statErr != nil {
-			continue
-		}
-		_ = os.Chmod(path, 0666)
-		if removeErr := os.Remove(path); removeErr == nil {
-			totalBytesFreed += info.Size()
-		}
-	}
-
-	freedMb := float64(totalBytesFreed) / (1024 * 1024)
-	return freedMb, nil
-}
+func CleanTempFiles() (float64, error) { return storage.CleanTemporaryFiles(), nil }
 
 func FlushDNS() error {
 	cmd := exec.Command("ipconfig", "/flushdns")
@@ -65,32 +23,33 @@ func FlushDNS() error {
 }
 
 func SetPowerPlan(plan string) error {
-	guid := GuidBalanced
-	if strings.Contains(strings.ToLower(plan), "high") || strings.Contains(strings.ToLower(plan), "desempenho") {
-		guid = GuidHighPerformance
+	gameSession.mu.Lock()
+	defer gameSession.mu.Unlock()
+	if gameSession.snapshot != nil {
+		return errors.New("restore Game Boost before changing the power plan")
 	}
-
-	cmd := exec.Command("powercfg", "/s", guid)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd.Run()
+	guid := GuidBalanced
+	switch plan {
+	case "Balanced":
+	case "High Performance":
+		guid = GuidHighPerformance
+	default:
+		return errors.New("unknown power plan")
+	}
+	return activatePowerGUID("{" + guid + "}")
 }
 
 func GetActivePowerPlan() string {
-	cmd := exec.Command("powercfg", "/getactivescheme")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.Output()
+	guid, err := activePowerGUID()
 	if err != nil {
+		return "Unavailable"
+	}
+	switch strings.ToLower(guid) {
+	case "{" + GuidBalanced + "}":
 		return "Balanced"
-	}
-	s := strings.ToLower(string(out))
-	if strings.Contains(s, "desempenho m") || strings.Contains(s, "ultimate") {
-		return "Ultimate Performance (Desempenho Máximo)"
-	}
-	if strings.Contains(s, "high") || strings.Contains(s, "alto desempenho") {
+	case "{" + GuidHighPerformance + "}":
 		return "High Performance"
+	default:
+		return guid
 	}
-	if strings.Contains(s, "econom") || strings.Contains(s, "saver") {
-		return "Power Saver"
-	}
-	return "Balanced"
 }
